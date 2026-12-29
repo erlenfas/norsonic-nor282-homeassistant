@@ -1,0 +1,27 @@
+{
+  "domain": "nor282",
+  "name": "Nor282 (Community)",
+  "after_dependencies": [
+    "media_source",
+    "tts",
+    "ffmpeg"
+  ],
+  "categories": [
+    "media_entertainment.speakers_audio"
+  ],
+  "codeowners": [
+    "@erlenfas"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
+  "documentation": "https://github.com/erlenfas/norsonic-nor282-homeassistant",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/erlenfas/norsonic-nor282-homeassistant/issues",
+  "requirements": [
+    "norsonic-nor282==0.1.1"
+  ],
+  "version": "0.1.0a1"
+}

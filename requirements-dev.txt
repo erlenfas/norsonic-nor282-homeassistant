@@ -1,0 +1,5 @@
+homeassistant==2026.12.3
+ha-ffmpeg==3.2.2
+mutagen==1.48.1
+norsonic-nor282==0.1.1
+ruff

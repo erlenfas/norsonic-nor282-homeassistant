@@ -1,0 +1,122 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect a Nor282",
+        "description": "Enter an IPv4 address or leave it blank to search. Choose Off or another non-WiFi audio source for monitoring or generator controls. Playback requires the WiFi audio source. Playing audio can unmute the output. Disconnecting in playback mode can delete temporary WAV files.",
+        "data": {
+          "host": "IPv4 address",
+          "profile": "Profile"
+        }
+      },
+      "select": {
+        "title": "Choose a Nor282",
+        "data": {
+          "host": "Instrument"
+        }
+      },
+      "reconfigure": {
+        "title": "Update the Nor282 connection",
+        "description": "Enter the address of the same instrument. Release any active session first. Choose Off or another non-WiFi audio source for monitoring or generator controls. Playback requires the WiFi audio source. Playing audio can unmute the output. Disconnecting in playback mode can delete temporary WAV files.",
+        "data": {
+          "host": "IPv4 address",
+          "profile": "Profile"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Enter a valid unicast IPv4 address.",
+      "cannot_connect": "Could not read the instrument. Check the IP address and network connection.",
+      "discovery_failed": "Discovery failed. Check network access and availability of local UDP port 8500.",
+      "no_devices": "No Nor282 found. Try entering the address directly.",
+      "busy": "Another controller is connected. Disconnect it and try again.",
+      "wrong_mode": "Select a non-WiFi audio source on the Nor282 to enable REMOTE mode. WiFi networking can stay on.",
+      "wrong_device": "This address belongs to a different instrument.",
+      "wrong_channel": "Select the WiFi audio source on the Nor282 for WAV playback."
+    },
+    "abort": {
+      "already_configured": "This Nor282 is already configured.",
+      "reconfigure_successful": "Nor282 connection updated.",
+      "already_in_progress": "Setup is already in progress."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery": {
+        "name": "Battery level"
+      }
+    },
+    "binary_sensor": {
+      "mains": {
+        "name": "Mains power"
+      },
+      "session": {
+        "name": "Control session"
+      }
+    },
+    "button": {
+      "connect": {
+        "name": "Connect"
+      },
+      "release": {
+        "name": "Release session"
+      }
+    },
+    "switch": {
+      "mute": {
+        "name": "Mute"
+      }
+    },
+    "number": {
+      "level": {
+        "name": "Output level"
+      },
+      "frequency": {
+        "name": "Sine frequency"
+      }
+    },
+    "select": {
+      "source": {
+        "name": "Source"
+      },
+      "eq": {
+        "name": "EQ preset"
+      },
+      "band": {
+        "name": "Center frequency (Hz)"
+      },
+      "width": {
+        "name": "Noise bandwidth"
+      }
+    },
+    "media_player": {
+      "player": {
+        "name": "Playback"
+      }
+    }
+  },
+  "services": {
+    "set_signal": {
+      "name": "Set generator signal",
+      "description": "Change the signal without changing output level or mute. Target the generator mute switch.",
+      "fields": {
+        "source": {
+          "name": "Source",
+          "description": "Generator signal."
+        },
+        "frequency": {
+          "name": "Sine frequency",
+          "description": "Frequency in Hz. Omit when using a band."
+        },
+        "band": {
+          "name": "Band index",
+          "description": "Center index from 0 to 30. Index 17 is 1 kHz."
+        },
+        "octave_band_fraction": {
+          "name": "Noise bandwidth",
+          "description": "Required with a center band for band-limited noise."
+        }
+      }
+    }
+  }
+}
