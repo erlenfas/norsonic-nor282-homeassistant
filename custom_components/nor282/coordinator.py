@@ -45,10 +45,15 @@ class MonitorError(Exception):
     """A setup or polling failure with a translation key."""
 
 
-async def async_discover(hass: HomeAssistant, host: str | None = None) -> list[dict]:
+async def async_discover(
+    hass: HomeAssistant, host: str | None = None, *, search_lan: bool = False
+) -> list[dict]:
     """Serialize discovery because the client binds local UDP port 8500."""
     probe = partial(discover, timeout=2.0)
-    if host:
+    if host and search_lan:
+        # Keep the directed retry for networks that do not forward broadcasts.
+        probe = partial(discover, timeout=2.0, broadcast_addresses=(host, "255.255.255.255"))
+    elif host:
         probe = partial(discover, timeout=1.0, broadcast_addresses=(host,))
 
     lock = hass.data.setdefault(f"{DOMAIN}_discovery_lock", asyncio.Lock())
@@ -59,13 +64,30 @@ async def async_discover(hass: HomeAssistant, host: str | None = None) -> list[d
             raise MonitorError("discovery_failed") from err
 
 
-async def _probe(hass, host, expected_serial, profile):
-    devices = await async_discover(hass, host)
+async def async_probe(hass, host, expected_serial, profile, *, rediscover=False):
+    """Treat a saved IP as a hint, but check explicitly entered addresses strictly."""
+    try:
+        devices = await async_discover(hass, host)
+    except MonitorError:
+        if not rediscover or expected_serial is None:
+            raise
+        # An old subnet may have no route. Omit that destination from the LAN search.
+        host = None
+        devices = []
     device = next((item for item in devices if item["IPAddress"] == host), None)
+    if expected_serial is not None:
+        if device is not None and str(device["SerialNumber"]) != expected_serial:
+            if not rediscover:
+                raise MonitorError("wrong_device")
+            device = None
+        if device is None and rediscover:
+            replies = await async_discover(hass, host, search_lan=True)
+            matches = [item for item in replies if str(item["SerialNumber"]) == expected_serial]
+            if len(matches) > 1:
+                raise MonitorError("ambiguous_serial")
+            device = matches[0] if matches else None
     if device is None:
-        raise TimeoutError("no UDP discovery reply")
-    if expected_serial is not None and str(device["SerialNumber"]) != expected_serial:
-        raise MonitorError("wrong_device")
+        raise TimeoutError("no matching UDP discovery reply")
     if device.get("AccessMode") != ("CHANNEL" if profile == CHANNEL else "REMOTE"):
         raise MonitorError("wrong_channel" if profile == CHANNEL else "wrong_mode")
     if device.get("Connections"):
@@ -101,20 +123,14 @@ def _snapshot(client, serial, profile, connected=False):
     )
 
 
-def _read(device, profile):
+def read_status(device, profile):
+    """Read a verified instrument on a worker thread, without opening idle playback."""
     serial = str(device["SerialNumber"])
     # A CHANNEL disconnect can stop audio and erase temporary files.
     if profile == CHANNEL:
         return Status(serial)
     with ExitStack() as stack:
         return _snapshot(_open(stack, device), serial, profile)
-
-
-async def async_read(
-    hass: HomeAssistant, host: str, expected_serial: str | None = None, profile=MONITOR
-) -> Status:
-    device = await _probe(hass, host, expected_serial, profile)
-    return await hass.async_add_executor_job(_read, device, profile)
 
 
 def stop_audio(client):
@@ -135,7 +151,6 @@ class Nor282Coordinator(DataUpdateCoordinator[Status]):
             always_update=False,
         )
         self.profile = entry.data.get(PROFILE, MONITOR)
-        self.host = entry.data[CONF_HOST]
         self._lock = asyncio.Lock()
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix=DOMAIN)
         self._stack = ExitStack()
@@ -146,6 +161,18 @@ class Nor282Coordinator(DataUpdateCoordinator[Status]):
         self._closed = False
         self._cancel_play = Event()
         entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._on_stop))
+
+    async def _find_device(self):
+        entry = self.config_entry
+        return await async_probe(
+            self.hass, entry.data[CONF_HOST], entry.unique_id, self.profile, rediscover=True
+        )
+
+    def _remember_host(self, device):
+        entry = self.config_entry
+        host = device["IPAddress"]
+        if host != entry.data[CONF_HOST]:
+            self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: host})
 
     async def _on_stop(self, event):
         await self.async_shutdown()
@@ -241,8 +268,9 @@ class Nor282Coordinator(DataUpdateCoordinator[Status]):
                 raise HomeAssistantError("Nor282 control is disabled")
             try:
                 if self._client is None:
-                    device = await _probe(self.hass, self.host, self.data.serial, self.profile)
+                    device = await self._find_device()
                     self._client = await self._run(_open, self._stack, device)
+                    self._remember_host(device)
                 if command:
                     await self._run(command, self._client)
                 if cancelled and cancelled.is_set():
@@ -271,14 +299,21 @@ class Nor282Coordinator(DataUpdateCoordinator[Status]):
             try:
                 if self._client:
                     return await self._refresh_session()
-                args = (self.hass, self.host, self.config_entry.unique_id, self.profile)
+                device = await self._find_device()
                 try:
-                    return await async_read(*args)
+                    status = await self.hass.async_add_executor_job(
+                        read_status, device, self.profile
+                    )
                 except OSError:
-                    # Retry one missed idle poll, including discovery and controller checks.
+                    # Retry only a failed TCP read. Discovery already has its own retry.
                     if self.data is None or not self.last_update_success:
                         raise
-                    return await async_read(*args)
+                    device = await self._find_device()
+                    status = await self.hass.async_add_executor_job(
+                        read_status, device, self.profile
+                    )
+                self._remember_host(device)
+                return status
             except (MonitorError, *ERRORS) as err:
                 await self._close()
                 reason = str(err) or type(err).__name__

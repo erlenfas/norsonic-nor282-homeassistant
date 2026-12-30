@@ -219,6 +219,122 @@ class IntegrationTest(IsolatedAsyncioTestCase):
     def state(self, key):
         return self.hass.states.get(self.ids[key]).state
 
+    async def test_moved_monitor_survives_reload(self):
+        entry = (await self.begin({"host": HOST}))["result"]
+        await self.hass.async_block_till_done()
+        self.addAsyncCleanup(self.hass.config_entries.async_unload, entry.entry_id)
+        original_ids = set(self.hass.states.async_entity_ids())
+        new_host = "192.0.2.77"
+        moved = dict(self.device, IPAddress=new_host, TCPPort=30282)
+        other = dict(self.device, SerialNumber=SERIAL + 1)
+        self.discover.reset_mock()
+        self.client.reset_mock()
+        self.discover.side_effect = [[], [other, moved]]
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        self.assertEqual(entry.state, config_entries.ConfigEntryState.LOADED)
+        self.assertEqual(entry.unique_id, str(SERIAL))
+        self.assertEqual(entry.data["host"], new_host)
+        self.assertEqual(set(self.hass.states.async_entity_ids()), original_ids)
+        self.client.assert_called_once_with(new_host, port=30282, mode="REMOTE", timeout=3.0)
+        self.assertEqual(self.discover.call_count, 2)
+        self.assertIn("255.255.255.255", self.discover.call_args.kwargs["broadcast_addresses"])
+
+        self.discover.reset_mock()
+        self.discover.side_effect = None
+        self.discover.return_value = [moved]
+        await entry.runtime_data.async_refresh()
+        self.discover.assert_called_once_with(timeout=1.0, broadcast_addresses=(new_host,))
+
+    async def test_unreachable_old_subnet(self):
+        coord = await self.controls("remote")
+        moved = dict(self.device, IPAddress="198.51.100.17")
+        self.discover.side_effect = [OSError("Network unreachable"), [moved]]
+        await coord.async_refresh()
+        self.assertTrue(coord.last_update_success)
+        self.assertEqual(coord.config_entry.data["host"], moved["IPAddress"])
+        self.discover.assert_called_with(timeout=2.0)
+        self.client.assert_called_once_with(
+            moved["IPAddress"], port=28200, mode="REMOTE", timeout=3.0
+        )
+
+    async def test_reassigned_address_on_command(self):
+        coord = await self.controls("remote")
+        other = dict(self.device, SerialNumber=SERIAL + 1)
+        moved = dict(self.device, IPAddress="192.0.2.77", TCPPort=30282)
+        self.discover.side_effect = [[other], [other, moved]]
+        await self.call("switch.turn_on", "mute")
+        self.client.assert_called_once_with("192.0.2.77", port=30282, mode="REMOTE", timeout=3.0)
+        self.connection.set_mute.assert_called_once_with(True)
+        self.assertEqual(coord.config_entry.data["host"], "192.0.2.77")
+        self.assertEqual(coord.config_entry.data["profile"], "remote")
+
+    async def test_moved_idle_playback_uses_discovery_only(self):
+        coord = await self.controls("channel")
+        moved = dict(self.device, IPAddress="192.0.2.77")
+        self.discover.side_effect = [[], [moved], [moved]]
+        await coord.async_refresh()
+        self.assertTrue(coord.last_update_success)
+        self.assertEqual(coord.config_entry.data["host"], "192.0.2.77")
+        self.client.assert_not_called()
+        await coord.async_command()
+        self.client.assert_called_once_with("192.0.2.77", port=28200, mode="CHANNEL", timeout=3.0)
+
+    async def test_reject_unconfirmed_moves(self):
+        coord = await self.controls("remote")
+        moved = dict(self.device, IPAddress="192.0.2.77")
+        other = dict(self.device, SerialNumber=SERIAL + 1)
+        for replies in (
+            [other],
+            [moved, dict(moved, IPAddress="192.0.2.78")],
+            [dict(moved, Connections=["192.0.2.10"])],
+            [dict(moved, AccessMode="CHANNEL")],
+        ):
+            with self.subTest(replies=replies):
+                self.discover.side_effect = [[other], replies]
+                await coord.async_refresh()
+                self.assertFalse(coord.last_update_success)
+                self.assertEqual(coord.config_entry.data["host"], HOST)
+                self.client.assert_not_called()
+
+        self.discover.side_effect = [[], [moved]]
+        self.connection.get_identity.return_value = other
+        await coord.async_refresh()
+        self.client.assert_called_once()
+        self.read.assert_not_called()
+        self.assertFalse(coord.last_update_success)
+        self.assertEqual(coord.config_entry.data["host"], HOST)
+
+        self.discover.side_effect = [[], [moved]]
+        self.connection.get_identity.return_value = moved
+        await coord.async_refresh()
+        self.assertEqual(self.state("mains"), "on")
+        self.assertEqual(coord.config_entry.data["host"], "192.0.2.77")
+
+    async def test_reconfigure_profile_with_stale_address(self):
+        coord = await self.controls("remote")
+        entry = coord.config_entry
+        moved = dict(self.device, IPAddress="192.0.2.77", AccessMode="CHANNEL")
+        self.discover.side_effect = [[], [moved], [moved]]
+        flow = await self.flow.async_init(
+            DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+        )
+        result = await self.flow.async_configure(
+            flow["flow_id"], {"host": HOST, "profile": "channel"}
+        )
+        self.assertEqual(result["reason"], "reconfigure_successful")
+        await self.hass.async_block_till_done()
+        self.assertEqual(entry.data["host"], moved["IPAddress"])
+        self.assertEqual(entry.runtime_data.profile, "channel")
+        self.assertEqual(entry.unique_id, str(SERIAL))
+        self.client.assert_not_called()
+
+    async def test_selection_checks_original_serial(self):
+        result = await self.begin({})
+        self.discover.return_value = [dict(self.device, SerialNumber=SERIAL + 1)]
+        result = await self.flow.async_configure(result["flow_id"], {"host": HOST})
+        self.assertEqual(result["errors"], {"base": "wrong_device"})
+        self.client.assert_not_called()
+
     async def test_missed_discovery_does_not_interrupt_power(self):
         coord = await self.controls("remote")
         self.discover.reset_mock()

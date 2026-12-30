@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_HOST
 
 from .const import DOMAIN, MONITOR, PROFILE, PROFILES
-from .coordinator import ERRORS, MonitorError, async_discover, async_read
+from .coordinator import ERRORS, MonitorError, async_discover, async_probe, read_status
 
 
 class Nor282ConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -25,10 +25,7 @@ class Nor282ConfigFlow(ConfigFlow, domain=DOMAIN):
                 if host:
                     return await self._connect(host)
                 devices = await async_discover(self.hass)
-                self._choices = {
-                    item["IPAddress"]: f"Nor282 {item['SerialNumber']} ({item['IPAddress']})"
-                    for item in devices
-                }
+                self._choices = {item["IPAddress"]: str(item["SerialNumber"]) for item in devices}
                 if self._choices:
                     return await self.async_step_select()
                 errors["base"] = "no_devices"
@@ -50,12 +47,14 @@ class Nor282ConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             try:
-                return await self._connect(user_input[CONF_HOST])
+                host = user_input[CONF_HOST]
+                return await self._connect(host, expected_serial=self._choices[host])
             except MonitorError as err:
                 errors["base"] = str(err)
+        labels = {ip: f"Nor282 {serial} ({ip})" for ip, serial in self._choices.items()}
         return self.async_show_form(
             step_id="select",
-            data_schema=probatio.Schema({probatio.Required(CONF_HOST): probatio.In(self._choices)}),
+            data_schema=probatio.Schema({probatio.Required(CONF_HOST): probatio.In(labels)}),
             errors=errors,
         )
 
@@ -82,7 +81,7 @@ class Nor282ConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _connect(self, host, entry=None) -> ConfigFlowResult:
+    async def _connect(self, host, entry=None, *, expected_serial=None) -> ConfigFlowResult:
         """Validate the mode and identity before saving the address."""
         try:
             address = IPv4Address(host)
@@ -91,12 +90,18 @@ class Nor282ConfigFlow(ConfigFlow, domain=DOMAIN):
         if address.is_unspecified or address.is_multicast or address.is_reserved:
             raise MonitorError("invalid_host")
         try:
-            status = await async_read(
-                self.hass, host, entry.unique_id if entry else None, self._profile
+            device = await async_probe(
+                self.hass,
+                host,
+                entry.unique_id if entry else expected_serial,
+                self._profile,
+                rediscover=entry is not None and host == entry.data[CONF_HOST],
             )
+            status = await self.hass.async_add_executor_job(read_status, device, self._profile)
         except ERRORS as err:
             raise MonitorError("cannot_connect") from err
         await self.async_set_unique_id(status.serial)
+        host = device["IPAddress"]
         if entry is not None:
             return self.async_update_reload_and_abort(
                 entry, data_updates={CONF_HOST: host, PROFILE: self._profile}

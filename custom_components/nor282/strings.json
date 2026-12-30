@@ -17,7 +17,7 @@
       },
       "reconfigure": {
         "title": "Update the Nor282 connection",
-        "description": "Enter the address of the same instrument. Release any active session first. Choose Off or another non-WiFi audio source for monitoring or generator controls. Playback requires the WiFi audio source. Playing audio can unmute the output. Disconnecting in playback mode can delete temporary WAV files.",
+        "description": "Keep the saved address to find the instrument by serial number, or enter its new IPv4 address. Release any active session first. Choose Off or another non-WiFi audio source for monitoring or generator controls. Playback requires the WiFi audio source. Playing audio can unmute the output. Disconnecting in playback mode can delete temporary WAV files.",
         "data": {
           "host": "IPv4 address",
           "profile": "Profile"
@@ -31,6 +31,7 @@
       "no_devices": "No Nor282 found. Try entering the address directly.",
       "busy": "Another controller is connected. Disconnect it and try again.",
       "wrong_mode": "Select a non-WiFi audio source on the Nor282 to enable REMOTE mode. WiFi networking can stay on.",
+      "ambiguous_serial": "Multiple addresses reported the same serial number. Enter the correct IPv4 address.",
       "wrong_device": "This address belongs to a different instrument.",
       "wrong_channel": "Select the WiFi audio source on the Nor282 for WAV playback."
     },

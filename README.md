@@ -4,7 +4,7 @@
 
 Developed and maintained by [Erlend Fasting (@erlenfas)](https://github.com/erlenfas).
 
-**Alpha 1 (0.1.0a1)** is for testing on Home Assistant 2026.12.0 or newer.
+**Alpha 2 (0.1.0a2)** is for testing on Home Assistant 2026.12.0 or newer.
 Start with power monitoring. Test audio controls only when you can supervise
 the amplifier. Playback can unmute the output.
 
@@ -48,8 +48,8 @@ instrument and choose **Reconfigure** in Home Assistant.
    integration** and search for **Nor282 (Community)**.
 3. Choose the appropriate audio source and profile. Enter an IPv4 address or
    leave the address blank to search the LAN. Repeat for other instruments.
-   Use a DHCP reservation or reconfigure the address if it changes. The
-   serial number must still match.
+   Home Assistant identifies each instrument by its serial number and
+   remembers its last known address.
 
 Home Assistant installs [norsonic-nor282 0.1.1](https://pypi.org/project/norsonic-nor282/0.1.1/)
 from PyPI when it first loads the integration. Allow internet access for that
@@ -60,7 +60,15 @@ into your configuration directory and restart Home Assistant.
 
 ## Connections and availability
 
-Discovery uses UDP port 8500, including when you enter an address manually.
+Discovery uses UDP port 8500. The integration tries the last known IP address
+first. If the address is unreachable or another instrument answers, it broadcasts
+on the local network and looks for the saved serial number. It saves the new
+address without changing the device, entities or automations.
+
+If broadcasts cannot reach the instrument, for example across VLANs, use
+**Reconfigure** to enter its new IPv4 address. The serial number must match.
+After a connection drops, the next idle poll can find the instrument again.
+
 The Python client connects to the advertised TCP control port (default 28200)
 and handles WAV transfers. The Nor282 accepts only one controller.
 The integration checks the serial number, mode and reported connections

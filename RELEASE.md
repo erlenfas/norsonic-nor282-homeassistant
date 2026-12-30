@@ -4,21 +4,22 @@ Use a copy of this checklist for each candidate. Record the Git commit,
 integration version, Home Assistant version, test date and tester. Record
 any failures or skipped checks before deciding whether to publish.
 
-## Alpha 1 release notes
+## Alpha 2 release notes
 
-Nor282 (Community) 0.1.0a1 is the first public test build for Home Assistant
-2026.12.0 or newer. It supports read-only power monitoring, generator
-controls, WAV playback and Home Assistant text-to-speech. The default profile
-only reads battery level and mains status.
+Nor282 (Community) now follows your instrument when its IP address changes.
+It tries the last known address first, then searches the local network for
+the same serial number. Existing devices, entities and automations stay
+in place. No reconfiguration is needed on networks that allow discovery.
 
-Start with monitoring and check the readings against the instrument.
-Playback can unmute the output. A generated signal may continue after
-disconnecting. Mute the amplifier or select Off before releasing control.
+If UDP broadcasts cannot reach the instrument, use **Reconfigure** to enter
+the new IPv4 address. Interrupted commands and playback are never replayed.
 
-For manual installation, extract `nor282-local-0.1.0a1.zip` into your Home
-Assistant configuration directory and restart. Please report problems in
-[GitHub Issues](https://github.com/erlenfas/norsonic-nor282-homeassistant/issues)
-with your versions, profile and steps to reproduce.
+Requires Home Assistant 2026.12.0 or newer. Update through Marketplace with
+**Include pre-releases** enabled, then restart Home Assistant. Start with
+power monitoring. Playback can unmute the output.
+
+Automated tests cover address changes and reuse of the old IP by another
+instrument. A physical DHCP change still needs testing.
 
 ## Before the first release
 
@@ -35,7 +36,7 @@ with your versions, profile and steps to reproduce.
 
 Check device interactions against `API.md` and `README.md` in the pinned client’s
 [PyPI source distribution](https://pypi.org/project/norsonic-nor282/0.1.1/#files).
-The reference for integration 0.1.0a1 is client 0.1.1.
+The reference for integration 0.1.0a2 is client 0.1.1.
 
 | Integration feature | Public interface to check |
 | --- | --- |
@@ -56,7 +57,7 @@ client version.
   Keep the Python API dependency pinned to the same published version in the
   manifest and `requirements-dev.txt`. The API has its own release cycle.
 - [ ] Run the [development checks](README.md#development). Build the manual
-  installer with `python3.14 scripts/build_release.py --tag v0.1.0a1`, substituting
+  installer with `python3.14 scripts/build_release.py --tag v0.1.0a2`, substituting
   the planned tag. Inspect the ZIP. Its top-level directory is `custom_components`.
   Verify that `nor282/NOTICE` includes the MIT license, independent project
   statement and exclusions, and that the client is installed separately.
@@ -78,6 +79,10 @@ for audio checks. Restore the original setup at the end.
 - [ ] **Discovery.** Leave the host blank, select the instrument and confirm
   its serial number. Also try direct IPv4 setup. Verify that a duplicate
   entry and a different instrument during reconfiguration are rejected.
+- [ ] **Address changes.** Change the instrument's DHCP lease on the test LAN.
+  Confirm the next idle poll finds the same serial at the new address, keeps
+  entity IDs and retains the address across a restart. Verify that a different
+  instrument at the previous address never receives a control command.
 - [ ] **Monitoring.** Compare battery level and mains status with the
   instrument through two 30-second polls. Verify that monitoring leaves mute,
   source and level unchanged. Confirm a busy controller is left alone.
@@ -105,7 +110,7 @@ Keep the repository public and run the branch checks before tagging. Anyone
 can read the code and tags. Before the first published release, Marketplace
 can install the default branch directly from a repository link.
 
-For an alpha use `0.1.0a1` in the manifest and tag `v0.1.0a1`. For a beta use
+For an alpha use `0.1.0a2` in the manifest and tag `v0.1.0a2`. For a beta use
 `0.1.0b1` and `v0.1.0b1`. Increment the suffix for each new test build.
 The workflow marks these drafts as pre-releases. Only people with push access
 can see a draft. Check **This is a pre-release** before publishing it for testers.
@@ -118,12 +123,12 @@ For the stable release, set the manifest to `0.1.0`, rerun checks and create a n
 ## Draft and publish
 
 1. Tag the tested commit using `v` followed by the manifest version. For
-   example, run `git tag v0.1.0a1 <tested-commit>` and `git push origin v0.1.0a1`.
+   example, run `git tag v0.1.0a2 <tested-commit>` and `git push origin v0.1.0a2`.
 2. The tag runs both workflows again. When they pass, **Prepare draft release**
    attaches the tested ZIP to a draft GitHub release. A failed run creates
    no published release. Review the run and resolve errors before proceeding.
-3. Check the tag, notes and attached ZIP. For the first alpha, use the
-   [Alpha 1 release notes](#alpha-1-release-notes) above. Publish the draft manually when ready.
+3. Check the tag, notes and attached ZIP. For this alpha, use the
+   [Alpha 2 release notes](#alpha-2-release-notes) above. Publish the draft manually when ready.
 4. Confirm Marketplace offers the published version and that download,
    install and restart succeed. For first-time catalog inclusion follow the
    [submission instructions](https://www.hacs.xyz/docs/publish/include/).
